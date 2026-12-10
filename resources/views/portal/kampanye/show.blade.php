@@ -50,7 +50,7 @@
         <div id="pane-penyaluran" class="card p-5 hidden">
             <div class="flex items-start gap-2.5 px-3.5 py-3 rounded bg-light-surface-container-low mb-4">
                 <span class="material-symbols-outlined text-[20px] text-light-primary">verified_user</span>
-                <p class="font-body text-body-sm text-light-on-surface-variant">Setiap penyaluran dana dicatat oleh admin beserta foto buktinya.</p>
+                <p class="font-body text-body-sm text-light-on-surface-variant">Setiap penyaluran dana dicatat oleh admin beserta foto buktinya. Klik foto bukti untuk memperbesar.</p>
             </div>
             <ul id="daftar-penyaluran" class="divide-y divide-light-outline-variant">
                 <li class="font-body text-body-md text-light-on-surface-variant">Memuat laporan...</li>
@@ -120,11 +120,31 @@
         </p>
     </aside>
 </div>
+
+{{-- Modal Lightbox Bukti Penyaluran Responsif --}}
+<div id="modal-bukti" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-xs" role="dialog" aria-modal="true">
+    <div class="relative w-full max-w-3xl rounded-lg bg-light-surface-container-lowest p-3 sm:p-4 shadow-xl flex flex-col gap-3">
+        <div class="flex items-center justify-between gap-2">
+            <p id="modal-bukti-judul" class="font-title text-title-sm text-light-on-surface truncate">Bukti Penyaluran Dana</p>
+            <div class="flex items-center gap-2">
+                <a id="modal-bukti-link" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
+                    <span class="material-symbols-outlined text-[16px]">open_in_new</span> Buka Asli
+                </a>
+                <button type="button" id="modal-bukti-tutup" class="btn btn-outline btn-sm">
+                    <span class="material-symbols-outlined text-[18px]">close</span>
+                </button>
+            </div>
+        </div>
+        <div class="max-h-[75vh] overflow-auto rounded bg-light-surface-container-high flex items-center justify-center">
+            <img id="modal-bukti-img" src="" alt="Bukti penyaluran" class="w-full h-auto max-h-[72vh] object-contain">
+        </div>
+    </div>
+</div>
 @endsection
 
 @push('scripts')
 <script>
-    const API = '{{ url('/api') }}', ID = {{ $kampanye->id }}, TARGET = {{ (float) $kampanye->target_dana }};
+    const API = '{{ url('/api') }}', STORAGE_URL = '{{ asset('storage') }}', ID = {{ $kampanye->id }}, TARGET = {{ (float) $kampanye->target_dana }};
     let terakhirPenyaluran = '';
 
     // Tab
@@ -133,40 +153,106 @@
         ['tentang', 'penyaluran', 'donatur'].forEach(n => document.getElementById('pane-' + n).classList.toggle('hidden', n !== b.dataset.tab));
     }));
 
+    // Modal Lightbox
+    const modalBukti = document.getElementById('modal-bukti');
+    const modalImg = document.getElementById('modal-bukti-img');
+    const modalJudul = document.getElementById('modal-bukti-judul');
+    const modalLink = document.getElementById('modal-bukti-link');
+
+    function bukaBukti(url, judul) {
+        if (!url) return;
+        modalImg.src = url;
+        modalLink.href = url;
+        modalJudul.textContent = judul || 'Bukti Penyaluran Dana';
+        modalBukti.classList.remove('hidden');
+        modalBukti.classList.add('flex');
+    }
+
+    function tutupBukti() {
+        modalBukti.classList.add('hidden');
+        modalBukti.classList.remove('flex');
+        modalImg.src = '';
+    }
+
+    document.getElementById('modal-bukti-tutup')?.addEventListener('click', tutupBukti);
+    modalBukti?.addEventListener('click', (e) => { if (e.target === modalBukti) tutupBukti(); });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') tutupBukti(); });
+
+    function normalisasiUrlBukti(raw) {
+        if (!raw) return '';
+        if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('/')) return raw;
+        return STORAGE_URL.replace(/\/$/, '') + '/' + raw.replace(/^storage\//, '');
+    }
+
     function tampilkanPenyaluran(list) {
         const box = document.getElementById('daftar-penyaluran');
-        if (!list.length) {
+        if (!Array.isArray(list) || !list.length) {
             box.innerHTML = '<li class="font-body text-body-md text-light-on-surface-variant">Belum ada penyaluran dana. Dana akan disalurkan setelah donasi terverifikasi.</li>';
             return;
         }
-        box.innerHTML = list.map(p => `
-            <li class="flex gap-3 py-4 first:pt-0 last:pb-0">
-                <a href="${esc(p.bukti)}" target="_blank" rel="noopener" class="shrink-0">
-                    <img src="${esc(p.bukti)}" alt="Bukti penyaluran" class="w-16 h-16 rounded object-cover border border-light-outline-variant" onerror="this.style.visibility='hidden'">
-                </a>
-                <div class="flex flex-col gap-0.5 min-w-0">
+        box.innerHTML = list.map(p => {
+            const urlBukti = normalisasiUrlBukti(p.bukti || p.bukti_url || p.bukti_penyaluran);
+            const judulBukti = `Penyaluran ${rupiah(p.nominal)} - ${p.penerima_manfaat || ''}`;
+            return `
+            <li class="flex flex-col sm:flex-row gap-3.5 py-4 first:pt-0 last:pb-0">
+                ${urlBukti ? `
+                <button type="button"
+                        onclick="bukaBukti('${esc(urlBukti)}', '${esc(judulBukti)}')"
+                        class="group relative w-full sm:w-28 aspect-video sm:aspect-square shrink-0 overflow-hidden rounded-md border border-light-outline-variant bg-light-surface-container-high cursor-pointer text-left">
+                    <img src="${esc(urlBukti)}"
+                         alt="Bukti penyaluran"
+                         loading="lazy"
+                         class="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
+                         onerror="this.outerHTML='<div class=\\'w-full h-full flex flex-col items-center justify-center text-light-outline p-2 text-center\\'><span class=\\'material-symbols-outlined text-[24px]\\'>image_not_supported</span><span class=\\'text-[11px]\\'>Foto belum tersedia</span></div>'">
+                    <span class="absolute bottom-1.5 right-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[11px] text-white inline-flex items-center gap-0.5">
+                        <span class="material-symbols-outlined text-[13px]">zoom_in</span> Lihat
+                    </span>
+                </button>` : ''}
+                <div class="flex flex-col gap-1 min-w-0 flex-1">
                     <span class="font-body text-body-sm text-light-on-surface-variant">${esc(p.tanggal)}</span>
                     <span class="font-mono text-mono-md text-light-primary tabular-nums">${rupiah(p.nominal)}</span>
                     <span class="font-body text-body-md text-light-on-surface">Diterima oleh <strong>${esc(p.penerima_manfaat)}</strong></span>
-                    ${p.keterangan ? `<span class="font-body text-body-sm text-light-on-surface-variant">${esc(p.keterangan)}</span>` : ''}
+                    ${p.keterangan ? `<span class="font-body text-body-sm text-light-on-surface-variant whitespace-pre-line">${esc(p.keterangan)}</span>` : ''}
                 </div>
-            </li>`).join('');
+            </li>`;
+        }).join('');
     }
 
     async function segarkan() {
         try {
             const h = { headers: { Accept: 'application/json' } };
-            const [r1, r2] = await Promise.all([fetch(`${API}/kampanye/${ID}/ringkasan`, h), fetch(`${API}/kampanye/${ID}/penyaluran`, h)]);
-            const d = await r1.json(), list = await r2.json();
-            const pct = TARGET > 0 ? Math.min(100, Math.round(d.dana_terkumpul / TARGET * 100)) : 0;
-            document.getElementById('r-terkumpul').textContent = rupiah(d.dana_terkumpul);
-            document.getElementById('r-tersalurkan').textContent = rupiah(d.dana_tersalurkan);
-            document.getElementById('r-sisa').textContent = rupiah(d.sisa_dana);
-            document.getElementById('r-pct').textContent = pct;
-            document.getElementById('r-bar').style.width = pct + '%';
-            document.getElementById('r-waktu').textContent = new Date(d.diperbarui).toLocaleTimeString('id-ID');
-            const json = JSON.stringify(list);
-            if (json !== terakhirPenyaluran) { terakhirPenyaluran = json; tampilkanPenyaluran(list); }
+            const [r1, r2] = await Promise.all([
+                fetch(`${API}/kampanye/${ID}/ringkasan`, h),
+                fetch(`${API}/kampanye/${ID}/penyaluran`, h)
+            ]);
+
+            if (r1.ok) {
+                const d = await r1.json();
+                if (typeof d.dana_terkumpul !== 'undefined') {
+                    const terkumpul = Number(d.dana_terkumpul) || 0;
+                    const tersalurkan = Number(d.dana_tersalurkan) || 0;
+                    const sisa = typeof d.sisa_dana !== 'undefined' ? (Number(d.sisa_dana) || 0) : (terkumpul - tersalurkan);
+                    const pct = TARGET > 0 ? Math.min(100, Math.round(terkumpul / TARGET * 100)) : 0;
+
+                    document.getElementById('r-terkumpul').textContent = rupiah(terkumpul);
+                    document.getElementById('r-tersalurkan').textContent = rupiah(tersalurkan);
+                    document.getElementById('r-sisa').textContent = rupiah(sisa);
+                    document.getElementById('r-pct').textContent = pct;
+                    document.getElementById('r-bar').style.width = pct + '%';
+                    if (d.diperbarui && !isNaN(new Date(d.diperbarui))) {
+                        document.getElementById('r-waktu').textContent = new Date(d.diperbarui).toLocaleTimeString('id-ID');
+                    }
+                }
+            }
+
+            if (r2.ok) {
+                const list = await r2.json();
+                const json = JSON.stringify(list);
+                if (json !== terakhirPenyaluran) {
+                    terakhirPenyaluran = json;
+                    tampilkanPenyaluran(list);
+                }
+            }
         } catch (e) {}
     }
     segarkan();
