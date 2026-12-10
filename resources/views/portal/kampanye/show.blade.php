@@ -7,6 +7,7 @@
     $pct         = $kampanye->persentase($terkumpul);
     $aktif       = $kampanye->status === 'aktif';
     $urlDonasi   = route('donatur.donasi.create', ['kampanye' => $kampanye->id]);
+    $daftarPenyaluran = $penyaluran ?? $kampanye->penyaluran()->latest('tanggal')->get();
 @endphp
 
 @section('content')
@@ -53,7 +54,42 @@
                 <p class="font-body text-body-sm text-light-on-surface-variant">Setiap penyaluran dana dicatat oleh admin beserta foto buktinya. Klik foto bukti untuk memperbesar.</p>
             </div>
             <ul id="daftar-penyaluran" class="divide-y divide-light-outline-variant">
-                <li class="font-body text-body-md text-light-on-surface-variant">Memuat laporan...</li>
+                @forelse($daftarPenyaluran as $p)
+                    @php
+                        $urlBukti = $p->bukti_penyaluran
+                            ? (\Illuminate\Support\Str::startsWith($p->bukti_penyaluran, ['http://', 'https://'])
+                                ? $p->bukti_penyaluran
+                                : asset('storage/' . ltrim($p->bukti_penyaluran, '/')))
+                            : '';
+                    @endphp
+                    <li class="flex flex-col sm:flex-row gap-3.5 py-4 first:pt-0 last:pb-0">
+                        @if($urlBukti)
+                            <button type="button"
+                                    data-buka-bukti="{{ $urlBukti }}"
+                                    data-judul-bukti="Penyaluran Rp {{ number_format($p->nominal, 0, ',', '.') }} - {{ $p->penerima_manfaat }}"
+                                    class="group relative w-full sm:w-28 aspect-video sm:aspect-square shrink-0 overflow-hidden rounded-md border border-light-outline-variant bg-light-surface-container-high cursor-pointer text-left">
+                                <img src="{{ $urlBukti }}"
+                                     alt="Bukti penyaluran"
+                                     loading="lazy"
+                                     class="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
+                                     onerror="this.outerHTML='<div class=\'w-full h-full flex flex-col items-center justify-center text-light-outline p-2 text-center\'><span class=\'material-symbols-outlined text-[24px]\'>image_not_supported</span><span class=\'text-[11px]\'>Foto belum tersedia</span></div>'">
+                                <span class="absolute bottom-1.5 right-1.5 rounded bg-black/65 px-1.5 py-0.5 text-[11px] text-white inline-flex items-center gap-0.5">
+                                    <span class="material-symbols-outlined text-[13px]">zoom_in</span> Lihat
+                                </span>
+                            </button>
+                        @endif
+                        <div class="flex flex-col gap-1 min-w-0 flex-1">
+                            <span class="font-body text-body-sm text-light-on-surface-variant">{{ \Carbon\Carbon::parse($p->tanggal)->translatedFormat('d M Y') }}</span>
+                            <span class="font-mono text-mono-md text-light-primary tabular-nums">@rupiah($p->nominal)</span>
+                            <span class="font-body text-body-md text-light-on-surface">Diterima oleh <strong>{{ $p->penerima_manfaat }}</strong></span>
+                            @if($p->keterangan)
+                                <span class="font-body text-body-sm text-light-on-surface-variant whitespace-pre-line">{{ $p->keterangan }}</span>
+                            @endif
+                        </div>
+                    </li>
+                @empty
+                    <li class="font-body text-body-md text-light-on-surface-variant">Belum ada penyaluran dana. Dana akan disalurkan setelah donasi terverifikasi.</li>
+                @endforelse
             </ul>
         </div>
 
@@ -122,15 +158,15 @@
 </div>
 
 {{-- Modal Lightbox Bukti Penyaluran Responsif --}}
-<div id="modal-bukti" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-xs" role="dialog" aria-modal="true">
+<div id="modal-bukti" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 p-4 backdrop-blur-sm" role="dialog" aria-modal="true">
     <div class="relative w-full max-w-3xl rounded-lg bg-light-surface-container-lowest p-3 sm:p-4 shadow-xl flex flex-col gap-3">
         <div class="flex items-center justify-between gap-2">
             <p id="modal-bukti-judul" class="font-title text-title-sm text-light-on-surface truncate">Bukti Penyaluran Dana</p>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 shrink-0">
                 <a id="modal-bukti-link" href="#" target="_blank" rel="noopener" class="btn btn-outline btn-sm">
                     <span class="material-symbols-outlined text-[16px]">open_in_new</span> Buka Asli
                 </a>
-                <button type="button" id="modal-bukti-tutup" class="btn btn-outline btn-sm">
+                <button type="button" id="modal-bukti-tutup" class="btn btn-outline btn-sm" aria-label="Tutup">
                     <span class="material-symbols-outlined text-[18px]">close</span>
                 </button>
             </div>
@@ -146,6 +182,14 @@
 <script>
     const API = '{{ url('/api') }}', STORAGE_URL = '{{ asset('storage') }}', ID = {{ $kampanye->id }}, TARGET = {{ (float) $kampanye->target_dana }};
     let terakhirPenyaluran = '';
+
+    function fmtRupiah(angka) {
+        return 'Rp ' + Math.round(Number(angka) || 0).toLocaleString('id-ID');
+    }
+
+    function escHtml(str) {
+        return String(str ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+    }
 
     // Tab
     document.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => {
@@ -174,6 +218,13 @@
         modalImg.src = '';
     }
 
+    document.addEventListener('click', (e) => {
+        const tombolBukti = e.target.closest('[data-buka-bukti]');
+        if (tombolBukti) {
+            bukaBukti(tombolBukti.dataset.bukaBukti, tombolBukti.dataset.judulBukti);
+        }
+    });
+
     document.getElementById('modal-bukti-tutup')?.addEventListener('click', tutupBukti);
     modalBukti?.addEventListener('click', (e) => { if (e.target === modalBukti) tutupBukti(); });
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') tutupBukti(); });
@@ -186,20 +237,22 @@
 
     function tampilkanPenyaluran(list) {
         const box = document.getElementById('daftar-penyaluran');
-        if (!Array.isArray(list) || !list.length) {
+        if (!Array.isArray(list)) return;
+        if (!list.length) {
             box.innerHTML = '<li class="font-body text-body-md text-light-on-surface-variant">Belum ada penyaluran dana. Dana akan disalurkan setelah donasi terverifikasi.</li>';
             return;
         }
         box.innerHTML = list.map(p => {
             const urlBukti = normalisasiUrlBukti(p.bukti || p.bukti_url || p.bukti_penyaluran);
-            const judulBukti = `Penyaluran ${rupiah(p.nominal)} - ${p.penerima_manfaat || ''}`;
+            const judulBukti = `Penyaluran ${fmtRupiah(p.nominal)} -${p.penerima_manfaat || ''}`;
             return `
             <li class="flex flex-col sm:flex-row gap-3.5 py-4 first:pt-0 last:pb-0">
                 ${urlBukti ? `
                 <button type="button"
-                        onclick="bukaBukti('${esc(urlBukti)}', '${esc(judulBukti)}')"
+                        data-buka-bukti="${escHtml(urlBukti)}"
+                        data-judul-bukti="${escHtml(judulBukti)}"
                         class="group relative w-full sm:w-28 aspect-video sm:aspect-square shrink-0 overflow-hidden rounded-md border border-light-outline-variant bg-light-surface-container-high cursor-pointer text-left">
-                    <img src="${esc(urlBukti)}"
+                    <img src="${escHtml(urlBukti)}"
                          alt="Bukti penyaluran"
                          loading="lazy"
                          class="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
@@ -209,10 +262,9 @@
                     </span>
                 </button>` : ''}
                 <div class="flex flex-col gap-1 min-w-0 flex-1">
-                    <span class="font-body text-body-sm text-light-on-surface-variant">${esc(p.tanggal)}</span>
-                    <span class="font-mono text-mono-md text-light-primary tabular-nums">${rupiah(p.nominal)}</span>
-                    <span class="font-body text-body-md text-light-on-surface">Diterima oleh <strong>${esc(p.penerima_manfaat)}</strong></span>
-                    ${p.keterangan ? `<span class="font-body text-body-sm text-light-on-surface-variant whitespace-pre-line">${esc(p.keterangan)}</span>` : ''}
+                    <span class="font-body text-body-sm text-light-on-surface-variant">${escHtml(p.tanggal)}</span>
+                    <span class="font-mono text-mono-md text-light-primary tabular-nums">${fmtRupiah(p.nominal)}</span>
+                    <span class="font-body text-body-md text-light-on-surface">Diterima oleh <strong>${escHtml(p.penerima_manfaat)}</strong></span>${p.keterangan ? `<span class="font-body text-body-sm text-light-on-surface-variant whitespace-pre-line">${escHtml(p.keterangan)}</span>` : ''}
                 </div>
             </li>`;
         }).join('');
@@ -234,9 +286,9 @@
                     const sisa = typeof d.sisa_dana !== 'undefined' ? (Number(d.sisa_dana) || 0) : (terkumpul - tersalurkan);
                     const pct = TARGET > 0 ? Math.min(100, Math.round(terkumpul / TARGET * 100)) : 0;
 
-                    document.getElementById('r-terkumpul').textContent = rupiah(terkumpul);
-                    document.getElementById('r-tersalurkan').textContent = rupiah(tersalurkan);
-                    document.getElementById('r-sisa').textContent = rupiah(sisa);
+                    document.getElementById('r-terkumpul').textContent = fmtRupiah(terkumpul);
+                    document.getElementById('r-tersalurkan').textContent = fmtRupiah(tersalurkan);
+                    document.getElementById('r-sisa').textContent = fmtRupiah(sisa);
                     document.getElementById('r-pct').textContent = pct;
                     document.getElementById('r-bar').style.width = pct + '%';
                     if (d.diperbarui && !isNaN(new Date(d.diperbarui))) {
@@ -247,10 +299,12 @@
 
             if (r2.ok) {
                 const list = await r2.json();
-                const json = JSON.stringify(list);
-                if (json !== terakhirPenyaluran) {
-                    terakhirPenyaluran = json;
-                    tampilkanPenyaluran(list);
+                if (Array.isArray(list)) {
+                    const json = JSON.stringify(list);
+                    if (json !== terakhirPenyaluran) {
+                        terakhirPenyaluran = json;
+                        tampilkanPenyaluran(list);
+                    }
                 }
             }
         } catch (e) {}

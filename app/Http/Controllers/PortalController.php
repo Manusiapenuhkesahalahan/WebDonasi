@@ -69,6 +69,7 @@ class PortalController extends Controller
             'kampanye'      => $kampanye,
             'donasiTerbaru' => (clone $terverifikasi)->with('donatur')->latest()->take(10)->get(),
             'jumlahDonatur' => (clone $terverifikasi)->distinct()->count('pengguna_id'),
+            'penyaluran'    => $kampanye->penyaluran()->latest('tanggal')->get(),
         ]);
     }
 
