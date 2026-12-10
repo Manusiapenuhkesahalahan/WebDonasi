@@ -12,6 +12,8 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
+        $middleware->trustProxies(at: '*');
+
         $middleware->alias([
             'admin'   => \App\Http\Middleware\AdminMiddleware::class,
             'donatur' => \App\Http\Middleware\DonaturMiddleware::class,
@@ -21,6 +23,11 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->redirectGuestsTo(fn ($request) => $request->is('api/*') ? null : route('login'));
     })
     ->withExceptions(function (Exceptions $exceptions) {
+        // Cetak ringkasan error 1 baris agar tidak terpotong di Vercel Logs
+        $exceptions->report(function (\Throwable $e) {
+            error_log('LARAVEL_ERROR: ' . get_class($e) . ' - ' . $e->getMessage() . ' (' . basename($e->getFile()) . ':' . $e->getLine() . ')');
+        });
+
         // Semua error di /api/* selalu berbentuk JSON
         $exceptions->shouldRenderJsonWhen(
             fn ($request, $e) => $request->is('api/*') || $request->expectsJson()
