@@ -2,11 +2,11 @@
 @section('title', $kampanye->judul)
 
 @php
-    $terkumpul   = $kampanye->danaTerkumpul();
-    $tersalurkan = $kampanye->danaTersalurkan();
-    $pct         = $kampanye->persentase($terkumpul);
-    $aktif       = $kampanye->status === 'aktif';
-    $urlDonasi   = route('donatur.donasi.create', ['kampanye' => $kampanye->id]);
+    $terkumpul        = $kampanye->danaTerkumpul();
+    $tersalurkan      = $kampanye->danaTersalurkan();
+    $pct              = $kampanye->persentase($terkumpul);
+    $aktif            = $kampanye->status === 'aktif';
+    $urlDonasi        = route('donatur.donasi.create', ['kampanye' => $kampanye->id]);
     $daftarPenyaluran = $penyaluran ?? $kampanye->penyaluran()->latest('tanggal')->get();
 @endphp
 
@@ -57,7 +57,7 @@
                 @forelse($daftarPenyaluran as $p)
                     @php
                         $urlBukti = $p->bukti_penyaluran
-                            ? (\Illuminate\Support\Str::startsWith($p->bukti_penyaluran, ['http://', 'https://'])
+                            ? (\Illuminate\Support\Str::startsWith($p->bukti_penyaluran, ['http://', 'https://', 'data:image/'])
                                 ? $p->bukti_penyaluran
                                 : asset('storage/' . ltrim($p->bukti_penyaluran, '/')))
                             : '';
@@ -231,6 +231,8 @@
 
     function normalisasiUrlBukti(raw) {
         if (!raw) return '';
+        const idxData = raw.indexOf('data:image/');
+        if (idxData !== -1) return raw.slice(idxData);
         if (raw.startsWith('http://') || raw.startsWith('https://') || raw.startsWith('/')) return raw;
         return STORAGE_URL.replace(/\/$/, '') + '/' + raw.replace(/^storage\//, '');
     }
@@ -244,7 +246,7 @@
         }
         box.innerHTML = list.map(p => {
             const urlBukti = normalisasiUrlBukti(p.bukti || p.bukti_url || p.bukti_penyaluran);
-            const judulBukti = `Penyaluran ${fmtRupiah(p.nominal)} -${p.penerima_manfaat || ''}`;
+            const judulBukti = `Penyaluran ${fmtRupiah(p.nominal)} - ${p.penerima_manfaat || ''}`;
             return `
             <li class="flex flex-col sm:flex-row gap-3.5 py-4 first:pt-0 last:pb-0">
                 ${urlBukti ? `
@@ -264,7 +266,8 @@
                 <div class="flex flex-col gap-1 min-w-0 flex-1">
                     <span class="font-body text-body-sm text-light-on-surface-variant">${escHtml(p.tanggal)}</span>
                     <span class="font-mono text-mono-md text-light-primary tabular-nums">${fmtRupiah(p.nominal)}</span>
-                    <span class="font-body text-body-md text-light-on-surface">Diterima oleh <strong>${escHtml(p.penerima_manfaat)}</strong></span>${p.keterangan ? `<span class="font-body text-body-sm text-light-on-surface-variant whitespace-pre-line">${escHtml(p.keterangan)}</span>` : ''}
+                    <span class="font-body text-body-md text-light-on-surface">Diterima oleh <strong>${escHtml(p.penerima_manfaat)}</strong></span>
+                    ${p.keterangan ? `<span class="font-body text-body-sm text-light-on-surface-variant whitespace-pre-line">${escHtml(p.keterangan)}</span>` : ''}
                 </div>
             </li>`;
         }).join('');
