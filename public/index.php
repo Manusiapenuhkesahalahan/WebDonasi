@@ -17,4 +17,14 @@ require __DIR__.'/../vendor/autoload.php';
 /** @var Application $app */
 $app = require_once __DIR__.'/../bootstrap/app.php';
 
+if (isset($_ENV['VERCEL']) || isset($_SERVER['VERCEL']) || getenv('VERCEL')) {
+    $storagePath = '/tmp/storage';
+    foreach (['/framework/views', '/framework/cache', '/framework/sessions', '/logs'] as $dir) {
+        if (!is_dir($storagePath . $dir)) {
+            mkdir($storagePath . $dir, 0755, true);
+        }
+    }
+    $app->useStoragePath($storagePath);
+}
+
 $app->handleRequest(Request::capture());
